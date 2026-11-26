@@ -53,7 +53,7 @@ def register_page():
     if request.method == 'POST':
         phone = request.form.get('phone')
         pwd = request.form.get('pwd')
-        if len(phone) != 11 or phone.isdigit():
+        if len(phone) != 11 and phone.isdigit():
             return "请输入11位纯数字,<a href='/register'>重新注册</a >"
         #从User数据库进行手机号查重
         #SELECT * from user WHERE phone = :phone LIMIT 1:
