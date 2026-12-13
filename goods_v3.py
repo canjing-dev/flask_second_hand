@@ -4,6 +4,8 @@ from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
 import os
 import uuid
+import redis
+import json
 
 #Flask框架应用
 app = Flask(__name__)
@@ -41,19 +43,43 @@ class Order(db.Model):
 with app.app_context():
     db.create_all()
 
-
+r = redis.Redis(host='127.0.0.1', port=6379, db=0, decode_responses=True)
 @app.route('/')
 def index_page():
     #所有商品倒序方式排列展示(desc)
+    try:
+        cached_data = r.get('home_goods')
+        if cached_data:
+            print("缓存命中,此时从Redis里面拿取")
+            goods_list = json.loads(cached_data)
+            return render_template('index.html', goods=goods_list)
+    except Exception as e:
+            print(f"Redis 挂了，触发降级: {e}")
+
     all_goods = Goods.query.order_by(Goods.id.desc()).all()
-    return render_template ('index.html',goods= all_goods)
+    goods_list = []
+    for g in all_goods:
+        goods_list.append({
+            "id": g.id,
+            "name": g.name,
+            "price": g.price,
+            "image_filename": g.image_filename,
+            "seller_phone": g.seller.phone if g.seller else "未知卖家",
+            "status":g.status
+        })
+    try:
+        r.set('home_goods', json.dumps(goods_list), ex=60)
+    except Exception:
+        pass
+    return render_template ('index.html',goods= goods_list)
+
 
 @app.route('/register', methods=['GET', 'POST'])
 def register_page():
     if request.method == 'POST':
         phone = request.form.get('phone')
         pwd = request.form.get('pwd')
-        if len(phone) != 11 or phone.isdigit():
+        if len(phone) != 11 or not phone.isdigit():
             return "请输入11位纯数字,<a href='/register'>重新注册</a >"
         #从User数据库进行手机号查重
         #SELECT * from user WHERE phone = :phone LIMIT 1:
@@ -75,11 +101,10 @@ def register_page():
         except Exception as e:
             session.rollback()
             return "注册失败，请稍后再试"
-        #释放资源,否则加重数据库的负担或导致数据过多后导致程序崩溃
+        #提前释放连接回连接池
         finally:
             session.close()
-            
-    return render_template('register.html')
+    return render_template('register.html')  
 
 @app.route('/login',methods = ['GET','POST'])
 def login_page():
